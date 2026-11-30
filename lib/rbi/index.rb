@@ -49,8 +49,7 @@ module RBI
       end
     end
 
-    private
-
+    # Index `node` under its ids, without visiting its children
     #: ((Indexable & Node) node) -> void
     def index_node(node)
       node.index_ids.each { |id| self[id] << node }
