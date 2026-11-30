@@ -525,16 +525,14 @@ class RBI::Index < ::RBI::Visitor
   sig { params(nodes: ::RBI::Node).void }
   def index(*nodes); end
 
+  sig { params(node: T.all(::RBI::Indexable, ::RBI::Node)).void }
+  def index_node(node); end
+
   sig { returns(T::Array[::String]) }
   def keys; end
 
   sig { override.params(node: T.nilable(::RBI::Node)).void }
   def visit(node); end
-
-  private
-
-  sig { params(node: T.all(::RBI::Indexable, ::RBI::Node)).void }
-  def index_node(node); end
 
   class << self
     sig { params(node: ::RBI::Node).returns(::RBI::Index) }
@@ -2051,6 +2049,11 @@ class RBI::Rewriters::Merge
   sig { returns(::RBI::MergeTree) }
   def tree; end
 
+  private
+
+  sig { params(index: ::RBI::Index, merger: ::RBI::Rewriters::Merge::TreeMerger).returns(T::Boolean) }
+  def update_index(index, merger); end
+
   class << self
     sig do
       params(
@@ -2113,13 +2116,20 @@ class RBI::Rewriters::Merge::TreeMerger < ::RBI::Visitor
       output: ::RBI::Tree,
       left_name: ::String,
       right_name: ::String,
-      keep: ::RBI::Rewriters::Merge::Keep
+      keep: ::RBI::Rewriters::Merge::Keep,
+      index: T.nilable(::RBI::Index)
     ).void
   end
-  def initialize(output, left_name: T.unsafe(nil), right_name: T.unsafe(nil), keep: T.unsafe(nil)); end
+  def initialize(output, left_name: T.unsafe(nil), right_name: T.unsafe(nil), keep: T.unsafe(nil), index: T.unsafe(nil)); end
 
   sig { returns(T::Array[::RBI::Rewriters::Merge::Conflict]) }
   def conflicts; end
+
+  sig { returns(T::Array[T.all(::RBI::Indexable, ::RBI::Node)]) }
+  def inserted_nodes; end
+
+  sig { returns(T::Boolean) }
+  def replaced_nodes?; end
 
   sig { override.params(node: T.nilable(::RBI::Node)).void }
   def visit(node); end

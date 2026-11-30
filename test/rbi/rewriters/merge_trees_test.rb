@@ -1491,5 +1491,324 @@ module RBI
       RBI
       assert_empty(res.conflicts)
     end
+
+    def test_merge_many_trees_into_scopes_added_by_earlier_trees
+      res = merge_all(<<~RBI1, <<~RBI2, <<~RBI3)
+        class Foo
+          def a; end
+        end
+      RBI1
+        class Foo
+          def b; end
+        end
+      RBI2
+        class Foo
+          def c; end
+        end
+      RBI3
+
+      assert_equal(<<~RBI, res.string)
+        class Foo
+          def a; end
+          def b; end
+          def c; end
+        end
+      RBI
+      assert_empty(res.conflicts)
+    end
+
+    def test_merge_many_trees_into_nested_scopes_added_by_earlier_trees
+      res = merge_all(<<~RBI1, <<~RBI2)
+        module A
+          class B; end
+        end
+      RBI1
+        class A::B
+          def m; end
+        end
+      RBI2
+
+      assert_equal(<<~RBI, res.string)
+        module A
+          class B
+            def m; end
+          end
+        end
+      RBI
+      assert_empty(res.conflicts)
+    end
+
+    def test_merge_many_trees_does_not_merge_a_tree_with_itself
+      reopened = <<~RBI
+        class Foo
+          def a; end
+        end
+
+        class Foo
+          def b; end
+        end
+      RBI
+
+      res = merge_all(reopened)
+      assert_equal(reopened, res.string)
+
+      res = merge_all(reopened, <<~RBI)
+        class Foo
+          def c; end
+        end
+      RBI
+
+      assert_equal(<<~RBI, res.string)
+        class Foo
+          def a; end
+        end
+
+        class Foo
+          def b; end
+          def c; end
+        end
+      RBI
+      assert_empty(res.conflicts)
+    end
+
+    def test_merge_many_trees_uses_last_definition_in_tree_order
+      res = merge_all(<<~RBI1, <<~RBI2, <<~RBI3)
+        module A; end
+      RBI1
+        class A::B; end
+
+        module A
+          class B; end
+        end
+      RBI2
+        class A::B
+          def m; end
+        end
+      RBI3
+
+      assert_equal(<<~RBI, res.string)
+        module A
+          class B; end
+        end
+
+        class A::B
+          def m; end
+        end
+      RBI
+      assert_empty(res.conflicts)
+    end
+
+    def test_merge_many_trees_after_a_conflict
+      res = merge_all(<<~RBI1, <<~RBI2, <<~RBI3)
+        class Foo
+          def m; end
+        end
+      RBI1
+        class Foo
+          def m(a); end
+        end
+      RBI2
+        class Foo
+          def n; end
+        end
+      RBI3
+
+      assert_equal(<<~RBI, res.string)
+        class Foo
+          <<<<<<< left
+          def m; end
+          =======
+          def m(a); end
+          >>>>>>> right
+          def n; end
+        end
+      RBI
+      assert_equal(1, res.conflicts.size)
+    end
+
+    def test_merge_many_trees_after_a_scope_conflict
+      res = merge_all(<<~RBI1, <<~RBI2, <<~RBI3)
+        class Foo < A
+          def m; end
+        end
+      RBI1
+        class Foo < B
+          def n; end
+        end
+      RBI2
+        class Foo < B
+          def o; end
+        end
+      RBI3
+
+      assert_equal(<<~RBI, res.string)
+        <<<<<<< left
+        class Foo < A
+        =======
+        class Foo < B
+        >>>>>>> right
+          def m; end
+          def n; end
+        end
+
+        class Foo < B
+          def o; end
+        end
+      RBI
+      assert_equal(1, res.conflicts.size)
+    end
+
+    def test_merge_many_trees_after_keep_right_replaces_a_node
+      res = merge_all(<<~RBI1, <<~RBI2, <<~RBI3, keep: Rewriters::Merge::Keep::RIGHT)
+        class Foo
+          def m; end
+        end
+      RBI1
+        class Foo
+          def m(a); end
+        end
+      RBI2
+        class Foo
+          def m(a, b); end
+          def n; end
+        end
+      RBI3
+
+      assert_equal(<<~RBI, res.string)
+        class Foo
+          def m(a, b); end
+          def n; end
+        end
+      RBI
+      assert_empty(res.conflicts)
+    end
+
+    def test_merge_many_trees_after_keep_right_replaces_a_scope_header
+      res = merge_all(<<~RBI1, <<~RBI2, <<~RBI3, keep: Rewriters::Merge::Keep::RIGHT)
+        class Foo < A
+          def m; end
+        end
+      RBI1
+        class Foo < B
+          def n; end
+        end
+      RBI2
+        class Foo < B
+          def o; end
+        end
+      RBI3
+
+      assert_equal(<<~RBI, res.string)
+        class Foo < B
+          def m; end
+          def n; end
+          def o; end
+        end
+      RBI
+      assert_empty(res.conflicts)
+    end
+
+    def test_merge_many_trees_keep_left
+      res = merge_all(<<~RBI1, <<~RBI2, <<~RBI3, keep: Rewriters::Merge::Keep::LEFT)
+        class Foo < A
+          def m; end
+        end
+      RBI1
+        class Foo < B
+          def m(a); end
+        end
+      RBI2
+        class Foo < A
+          def m(b); end
+          def n; end
+        end
+      RBI3
+
+      assert_equal(<<~RBI, res.string)
+        class Foo < A
+          def m; end
+          def n; end
+        end
+      RBI
+      assert_empty(res.conflicts)
+    end
+
+    def test_merge_many_trees_gives_same_result_as_indexing_output_before_each_merge
+      sequences = [
+        ["class Foo\n  def a; end\nend", "class Foo\n  def b; end\nend", "class Foo\n  def c; end\nend"],
+        ["module A\n  class B; end\nend", "class A::B\n  def m; end\nend",
+"module A\n  class B\n    def n; end\n  end\nend"],
+        ["class Foo\n  def a; end\nend\nclass Foo\n  def b; end\nend", "class Foo\n  def c; end\nend",
+"class Foo; end"],
+        ["module A; end", "class A::B; end\nmodule A\n  class B; end\nend", "class A::B\n  def m; end\nend"],
+        ["class Foo\n  def m; end\nend", "class Foo\n  def m(a); end\nend",
+"class Foo\n  def m(b); end\n  def n; end\nend"],
+        ["class Foo < A\n  def m; end\nend", "class Foo < B\n  def n; end\nend", "class Foo < A\n  def o; end\nend"],
+        ["class Foo < A\n  def m; end\nend", "class Foo < B\n  def n; end\nend", "class Foo < B\n  def o; end\nend"],
+        ["Foo = 1", "class Foo\n  def m; end\nend", "class Foo\n  def n; end\nend", "Foo = 1"],
+        ["class Foo\n  attr_reader :a\nend", "class Foo\n  attr_accessor :a, :b\nend",
+"class Foo\n  attr_writer :b\nend"],
+        [
+          "class Foo\n  include A\n  extend T::Sig\nend",
+          "class Foo\n  include A, B\n  sig { void }\n  def m; end\nend",
+          "class Foo\n  include B\n  def m; end\n  class << self\n    def s; end\n  end\nend",
+          "class Foo\n  class << self\n    def s(a); end\n    def t; end\n  end\nend",
+        ],
+        [
+          "class Foo < T::Struct\n  const :a, Integer\nend\nclass Bar < T::Enum\n  enums do\n    A = new\n  end\nend",
+          "class Foo < T::Struct\n  prop :a, Integer\n  const :b, String\nend\n" \
+            "class Bar < T::Enum\n  enums do\n    B = new\n  end\nend",
+          "class Foo < T::Struct\n  const :b, String\nend\n" \
+            "class Bar < T::Enum\n  enums do\n    A = new\n    C = new\n  end\nend",
+        ],
+      ]
+
+      [Rewriters::Merge::Keep::NONE, Rewriters::Merge::Keep::LEFT, Rewriters::Merge::Keep::RIGHT].each do |keep|
+        sequences.each do |sources|
+          res = merge_all(*sources, keep: keep)
+
+          expected = MergeTree.new
+          sources.each do |source|
+            merger = Rewriters::Merge::TreeMerger.new(expected, keep: keep)
+            merger.visit(parse_rbi(source))
+            expected.conflicts.concat(merger.conflicts)
+          end
+
+          assert_equal(expected.string, res.string, "Merging #{sources.inspect}")
+          assert_equal(expected.conflicts.map(&:to_s), res.conflicts.map(&:to_s), "Merging #{sources.inspect}")
+        end
+      end
+    end
+
+    def test_merge_many_trees_does_not_index_output_before_each_merge
+      rewriter = Rewriters::Merge.new
+
+      index_calls = 0
+      original_index = rewriter.tree.method(:index)
+      rewriter.tree.define_singleton_method(:index) do
+        index_calls += 1
+        original_index.call
+      end
+
+      2000.times do |i|
+        rewriter.merge(parse_rbi(<<~RBI))
+          class Foo#{i}
+            def m; end
+          end
+        RBI
+      end
+
+      assert_equal(2000, rewriter.tree.nodes.size)
+      assert_operator(index_calls, :<=, 1)
+    end
+
+    private
+
+    #: (*String sources, ?keep: Rewriters::Merge::Keep) -> MergeTree
+    def merge_all(*sources, keep: Rewriters::Merge::Keep::NONE)
+      rewriter = Rewriters::Merge.new(keep: keep)
+      sources.each { |source| rewriter.merge(parse_rbi(source)) }
+      rewriter.tree
+    end
   end
 end
