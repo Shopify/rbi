@@ -99,6 +99,29 @@ module RBI
       RBI
     end
 
+    def test_print_classes_with_generic_superclasses_without_type_arguments
+      rbi = parse_rbi(<<~RBI)
+        class Foo < ::Hash; end
+        class Bar < Struct; end
+        class Baz < Array; end
+        class Qux < ::Hash[String, Integer]; end
+      RBI
+
+      assert_equal(<<~RBI, rbi.rbs_string)
+        class Foo < ::Hash[untyped, untyped]
+        end
+
+        class Bar < Struct[untyped]
+        end
+
+        class Baz < Array[untyped]
+        end
+
+        class Qux < ::Hash[String, Integer]
+        end
+      RBI
+    end
+
     def test_print_singleton_classes
       rbi = parse_rbi(<<~RBI)
         class Foo
@@ -204,6 +227,27 @@ module RBI
         Bar: String
         Baz: Object
         Qux: untyped
+      RBI
+    end
+
+    def test_print_generic_classes_without_type_arguments
+      rbi = parse_rbi(<<~RBI)
+        Foo = T.let(T.unsafe(nil), Hash)
+        Bar = T.let(T.unsafe(nil), ::Array)
+        Baz = T.let(T.unsafe(nil), T::Set)
+        Qux = T.let(T.unsafe(nil), Range)
+
+        sig { params(a: Enumerable, b: T.nilable(Enumerator)).returns(T::Hash[String, Array]) }
+        def foo(a, b); end
+      RBI
+
+      assert_equal(<<~RBI, rbi.rbs_string)
+        Foo: Hash[untyped, untyped]
+        Bar: ::Array[untyped]
+        Baz: Set[untyped]
+        Qux: Range[untyped]
+
+        def foo: (Enumerable[untyped] a, Enumerator[untyped, untyped]? b) -> Hash[String, Array[untyped]]
       RBI
     end
 
@@ -344,7 +388,7 @@ module RBI
         def m1: -> untyped
         def m2: -> untyped
         private def m3: -> untyped
-        protected def m4: -> untyped
+        def m4: -> untyped
         def self.m5: -> untyped
         private def self.m6: -> untyped
       RBI
@@ -357,7 +401,7 @@ module RBI
 
       # Actual method parameters are ignored, RBS translation relies on the RBI signature
       assert_equal(<<~RBI, rbi.rbs_string)
-        def foo: (untyped a, ?untyped b, *untyped c, d: untyped, ?e: untyped, **untyped f) { (*untyped) -> untyped } -> untyped
+        def foo: (untyped a, ?untyped b, *untyped c, d: untyped, ?e: untyped, **untyped f) ?{ (*untyped) -> untyped } -> untyped
       RBI
     end
 
@@ -375,7 +419,7 @@ module RBI
 
       assert_equal(<<~RBS, rbs)
         class Foo
-          def foo: (*untyped, **untyped) { (*untyped) -> untyped } -> untyped
+          def foo: (*untyped, **untyped) ?{ (*untyped) -> untyped } -> untyped
 
           def bar: (*A, **B) { -> void } -> R
         end
@@ -1284,7 +1328,7 @@ module RBI
       # Comments are ignored when applied to RBS parameters
       assert_equal(<<~RBI, rbi.rbs_string)
         # comment
-        def foo: (untyped a, ?untyped b, *untyped c, d: untyped, ?e: untyped, **untyped f) { (*untyped) -> untyped } -> untyped
+        def foo: (untyped a, ?untyped b, *untyped c, d: untyped, ?e: untyped, **untyped f) ?{ (*untyped) -> untyped } -> untyped
       RBI
     end
 
