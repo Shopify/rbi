@@ -3445,7 +3445,14 @@ class RBI::TypePrinter
 
   sig { params(type_name: ::String).returns(::String) }
   def translate_t_type(type_name); end
+
+  class << self
+    sig { params(name: ::String).returns(::String) }
+    def with_untyped_type_args(name); end
+  end
 end
+
+RBI::TypePrinter::GENERIC_CLASSES = T.let(T.unsafe(nil), Hash)
 
 class RBI::UnexpectedMultipleSigsError < ::RBI::Error
   sig { params(node: ::RBI::Node).void }

@@ -202,7 +202,7 @@ module RBI
       when Class
         printt("class #{node.name}")
         superclass = node.superclass_name
-        print(" < #{superclass}") if superclass
+        print(" < #{TypePrinter.with_untyped_type_args(superclass)}") if superclass
       when Struct
         printt("#{node.name} = ::Struct.new")
         if !node.members.empty? || node.keyword_init
@@ -363,7 +363,7 @@ module RBI
 
       print_loc(node)
       printt
-      unless in_visibility_group || node.visibility.public?
+      unless in_visibility_group || node.visibility.public? || node.visibility.protected?
         print(node.visibility.visibility.name)
         print(" ")
       end
@@ -592,7 +592,7 @@ module RBI
     # @override
     #: (BlockParam node) -> void
     def visit_block_param(node)
-      print("{ (*untyped) -> untyped } ")
+      print("?{ (*untyped) -> untyped } ")
     end
 
     # @override
@@ -967,6 +967,34 @@ module RBI
   end
 
   class TypePrinter
+    # The generic classes of the core library and their number of type parameters.
+    #
+    # Sorbet reads them without type arguments as `T.untyped` arguments (`Hash` is `T::Hash[T.untyped, T.untyped]`),
+    # but RBS requires the arguments.
+    GENERIC_CLASSES = {
+      "Array" => 1,
+      "Enumerable" => 1,
+      "Enumerator" => 2,
+      "Enumerator::Chain" => 1,
+      "Enumerator::Lazy" => 2,
+      "Hash" => 2,
+      "Range" => 1,
+      "Set" => 1,
+      "Struct" => 1,
+    }.freeze #: Hash[String, Integer]
+
+    class << self
+      # Adds `untyped` type arguments to a generic class of the core library named without them,
+      # e.g. `Hash` becomes `Hash[untyped, untyped]`.
+      #: (String name) -> String
+      def with_untyped_type_args(name)
+        arity = GENERIC_CLASSES[name.delete_prefix("::")]
+        return name unless arity
+
+        "#{name}[#{Array.new(arity, "untyped").join(", ")}]"
+      end
+    end
+
     #: String
     attr_reader :string
 
@@ -1024,7 +1052,7 @@ module RBI
 
     #: (Type::Simple type) -> void
     def visit_simple(type)
-      @string << translate_t_type(type.name.gsub(/\s/, ""))
+      @string << TypePrinter.with_untyped_type_args(translate_t_type(type.name.gsub(/\s/, "")))
     end
 
     #: (Type::Boolean type) -> void
