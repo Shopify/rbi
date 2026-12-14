@@ -69,13 +69,44 @@ module RBI
         @keep = keep
         @tree = MergeTree.new #: MergeTree
         @scope_stack = [@tree] #: Array[Tree]
+        @index = nil #: Index?
       end
 
       #: (Tree tree) -> void
       def merge(tree)
-        v = TreeMerger.new(@tree, left_name: @left_name, right_name: @right_name, keep: @keep)
+        index = @index ||= @tree.index
+        v = TreeMerger.new(@tree, left_name: @left_name, right_name: @right_name, keep: @keep, index: index)
         v.visit(tree)
         @tree.conflicts.concat(v.conflicts)
+
+        # The index is a snapshot of the output tree taken before the merge. Walking the whole output again for every
+        # merged tree is quadratic, so when the merge only added definitions that are new to the index we add just
+        # those. In every other case we drop the index and let the next merge rebuild it from the output tree.
+        @index = nil unless update_index(index, v)
+      end
+
+      private
+
+      # Add the nodes `merger` inserted to `index`. Returns false, leaving `index` unusable, if that would not give the
+      # same index as walking the output tree again.
+      #: (Index index, TreeMerger merger) -> bool
+      def update_index(index, merger)
+        return false if merger.replaced_nodes? || !merger.conflicts.empty?
+
+        # With more than one node for an id, the order of the nodes in the index must be their order in the output
+        # tree, which is not always the order they were inserted in.
+        inserted_ids = {} #: Hash[String, bool]
+        merger.inserted_nodes.each do |node|
+          node.index_ids.each do |id|
+            return false if inserted_ids.key?(id) || !index[id].empty?
+
+            inserted_ids[id] = true
+          end
+        end
+
+        # Children of an inserted scope were inserted on their own, so there is no need to visit them
+        merger.inserted_nodes.each { |node| index.index_node(node) }
+        true
       end
 
       # Used for logging / error displaying purpose
@@ -104,16 +135,31 @@ module RBI
         #: Array[Conflict]
         attr_reader :conflicts
 
-        #: (Tree output, ?left_name: String, ?right_name: String, ?keep: Keep) -> void
-        def initialize(output, left_name: "left", right_name: "right", keep: Keep::NONE)
+        # The nodes this merger added to the output tree, each one listed on its own (a scope and its children are
+        # separate entries)
+        #: Array[Indexable & Node]
+        attr_reader :inserted_nodes
+
+        # `index` must be an index of `output`, one is built if none is given. It's used as a snapshot: nodes inserted
+        # by this merger are not added to it.
+        #: (Tree output, ?left_name: String, ?right_name: String, ?keep: Keep, ?index: Index?) -> void
+        def initialize(output, left_name: "left", right_name: "right", keep: Keep::NONE, index: nil)
           super()
           @tree = output
-          @index = output.index #: Index
+          @index = index || output.index #: Index
           @scope_stack = [@tree] #: Array[Tree]
           @left_name = left_name
           @right_name = right_name
           @keep = keep
           @conflicts = [] #: Array[Conflict]
+          @inserted_nodes = [] #: Array[Indexable & Node]
+          @replaced_nodes = false #: bool
+        end
+
+        # Did this merger replace nodes of the output tree with nodes of the merged tree?
+        #: -> bool
+        def replaced_nodes?
+          @replaced_nodes
         end
 
         # @override
@@ -142,6 +188,7 @@ module RBI
               if @keep == Keep::LEFT
                 # do nothing, keep the existing non-scope
               elsif @keep == Keep::RIGHT
+                @replaced_nodes = true
                 prev.replace(node.dup)
               else
                 make_conflict_tree(prev, node)
@@ -150,6 +197,7 @@ module RBI
             else
               copy = node.dup_empty
               current_scope << copy
+              @inserted_nodes << copy
               @scope_stack << copy
             end
             visit_all(node.nodes)
@@ -165,12 +213,15 @@ module RBI
               elsif @keep == Keep::LEFT
                 # do nothing it's already merged
               elsif @keep == Keep::RIGHT
+                @replaced_nodes = true
                 prev.replace(node)
               else
                 make_conflict_tree(prev, node)
               end
             else
-              current_scope << node.dup
+              copy = node.dup
+              current_scope << copy
+              @inserted_nodes << copy
             end
           end
         end
@@ -215,6 +266,7 @@ module RBI
 
         #: (Scope left, Scope right) -> Scope
         def replace_scope_header(left, right)
+          @replaced_nodes = true
           right_copy = right.dup_empty
           left.replace(right_copy)
           left.nodes.each do |node|
