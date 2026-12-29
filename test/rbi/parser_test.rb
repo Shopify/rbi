@@ -1313,6 +1313,16 @@ module RBI
       assert_operator(lookups, :<, 2 * line_count)
     end
 
+    def test_parse_uses_latest_syntax_regardless_of_running_ruby
+      # Leading `&&` is only valid since Ruby 4.0
+      rbi = <<~RBI
+        FOO = a
+          && b
+      RBI
+
+      assert_equal(rbi, parse_rbi(rbi).string)
+    end
+
     def test_parse_params_comments
       rbi = <<~RBI
         def bar; end

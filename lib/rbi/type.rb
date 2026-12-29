@@ -992,7 +992,7 @@ module RBI
 
       #: (String name) -> bool
       def valid_identifier?(name)
-        Prism.parse("class self::#{name.delete_prefix("::")}; end").success?
+        Prism.parse("class self::#{name.delete_prefix("::")}; end", version: "latest").success?
       end
     end
 

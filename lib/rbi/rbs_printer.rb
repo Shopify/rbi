@@ -948,7 +948,7 @@ module RBI
     def parse_t_let(code)
       return unless code
 
-      res = Prism.parse(code)
+      res = Prism.parse(code, version: "latest")
       return unless res.success?
 
       node = res.value
