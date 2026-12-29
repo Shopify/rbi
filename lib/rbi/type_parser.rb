@@ -8,7 +8,7 @@ module RBI
     class << self
       #: (String string) -> Type
       def parse_string(string)
-        result = Prism.parse(string)
+        result = Prism.parse(string, version: "latest")
         unless result.success?
           raise Error, result.errors.map { |e| "#{e.message}." }.join(" ")
         end

@@ -85,7 +85,9 @@ module RBI
 
     #: (String source, file: String) -> Tree
     def parse(source, file:)
-      result = Prism.parse(source)
+      # Prism 2 defaults to the syntax of the running Ruby. RBI files are never executed, so we always accept the latest
+      # syntax to parse them the same way on every Ruby version.
+      result = Prism.parse(source, version: "latest")
       unless result.success?
         message = result.errors.map { |e| "#{e.message}." }.join(" ")
         error = result.errors.first
